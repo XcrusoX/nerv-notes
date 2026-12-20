@@ -2,10 +2,10 @@ use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufReader, BufWriter};
-use std::path::PathBuf;
+use std::io::{self, BufReader, BufWriter};
+use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 struct Note {
     id: usize,
     body: String,
@@ -13,8 +13,8 @@ struct Note {
 
 #[derive(Parser)]
 #[command(name = "magi-notes")]
-#[command(version = "1.00")]
-#[command(about = "NERV-01 TERMINAL MEMORY BANK", long_about = None)]
+#[command(version = "1.0")]
+#[command(about = "NERV-01 Terminal Notes CLI", long_about = None)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -22,101 +22,132 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// new record allocation
+    /// Add a new note
     Add { note: String },
-    /// list all allocations
+    /// List all stored notes
     List,
-    /// to delete allocation
+    /// Remove a note by ID
     Purge {
-        /// exact id of record allocation
+        /// Exact ID of the note to delete
         id: usize,
     },
-    /// format the entire drive
+    /// Delete the entire notes file
     Nuke,
 }
 
-/// path resolution
-fn get_storage_path() -> PathBuf {
-    let home = env::var("HOME").expect("\x1b[1;31m[SYSTEM PANIC]\x1b[0m HOME DIRECTORY NOT FOUND ");
-    let mut path = PathBuf::from(home);
-    path.push(".magi_notes.json");
-    path
+fn get_storage_path() -> io::Result<PathBuf> {
+    let home = env::var("HOME")
+        .map_err(|_| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
+    Ok(PathBuf::from(home).join(".magi_notes.json"))
 }
 
-fn load_matrix(path: &PathBuf) -> Vec<Note> {
+fn load_notes(path: &Path) -> io::Result<Vec<Note>> {
     if !path.exists() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let file = File::open(path).expect("\x1b[1;31m[SYSTEM-PANIC]\x1b[0m FAILED TO OPEN MATRIX");
+    let file = File::open(path)?;
     let reader = BufReader::new(file);
-    serde_json::from_reader(reader).unwrap_or_else(|_| Vec::new())
+    Ok(serde_json::from_reader(reader).unwrap_or_default())
 }
 
-fn save_matrix(path: &PathBuf, notes: &Vec<Note>) {
+fn save_notes(path: &Path, notes: &[Note]) -> io::Result<()> {
     let file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
-        .open(path)
-        .expect("\x1b[1;31m[SYSTEM-PANIC]\x1b[0m FAILED TO ACQUIRE WRITE LOCK");
+        .open(path)?;
     let writer = BufWriter::new(file);
-    serde_json::to_writer_pretty(writer, notes)
-        .expect("\x1b[1;31m[SYSTEM-PANIC]\x1b[0m JSON SERIALIZATION FAILED");
+    serde_json::to_writer_pretty(writer, notes).map_err(io::Error::other)
 }
 
-fn main() {
-    let cli = Cli::parse();
-    let storage_path = get_storage_path();
-    let mut matrix = load_matrix(&storage_path);
+fn add_note(notes: &mut Vec<Note>, body: String) -> usize {
+    let next_id = notes.last().map_or(1, |n| n.id + 1);
+    notes.push(Note { id: next_id, body });
+    next_id
+}
 
-    match &cli.command {
+fn purge_note(notes: &mut Vec<Note>, id: usize) -> bool {
+    let before = notes.len();
+    notes.retain(|n| n.id != id);
+    notes.len() < before
+}
+
+fn main() -> io::Result<()> {
+    let cli = Cli::parse();
+    let storage_path = get_storage_path()?;
+    let mut notes = load_notes(&storage_path)?;
+
+    match cli.command {
         Commands::Add { note } => {
-            let next_id = matrix.last().map_or(1, |n| n.id + 1);
-            matrix.push(Note {
-                id: next_id,
-                body: note.clone(),
-            });
-            save_matrix(&storage_path, &matrix);
-            println!(
-                "\x1b[1;32m[BALTHASAR]\x1b[0m RECORD SECURED : ID [{}] WRITTEN TO STORAGE MATRIX.",
-                next_id
-            );
+            let next_id = add_note(&mut notes, note);
+            save_notes(&storage_path, &notes)?;
+            println!("\x1b[1;32m[BALTHASAR]\x1b[0m record [{next_id}] saved.");
         }
         Commands::List => {
-            println!("\x1b[1;36m[CASPAR]\x1b[0m QUERYING STORAGE MATRIX...\n");
-            if matrix.is_empty() {
-                println!("  \x1b[1;33m[ARENA]\x1b[0m NO RECORDS FOUND IN ALLOCATED MEMORY.");
+            println!("\x1b[1;36m[CASPAR]\x1b[0m stored records:\n");
+            if notes.is_empty() {
+                println!("  (empty)");
             } else {
-                for note in &matrix {
+                for note in &notes {
                     println!("  \x1b[1;34m[{:03}]\x1b[0m {}", note.id, note.body);
                 }
             }
-            println!("\n\x1b[1;32m[SYSTEM]\x1b[0m QUERY COMPLETE.");
         }
         Commands::Purge { id } => {
-            let initial_len = matrix.len();
-            matrix.retain(|n| n.id != *id);
-
-            if matrix.len() < initial_len {
-                save_matrix(&storage_path, &matrix);
-                println!(
-                    "\x1b[1;31m[MELCHIOR]\x1b[0m RECORD ID [{}] PERMANENTLY WIPED FROM OS KERNEL.",
-                    id
-                );
+            if purge_note(&mut notes, id) {
+                save_notes(&storage_path, &notes)?;
+                println!("\x1b[1;31m[MELCHIOR]\x1b[0m record [{id}] deleted.");
             } else {
-                println!(
-                    "\x1b[1;33m[ARENA]\x1b[0m RECORD ID [{}] NOT FOUND. PURGE ABORTED.",
-                    id
-                );
+                println!("\x1b[1;33m[MAGI]\x1b[0m record [{id}] not found.");
             }
         }
         Commands::Nuke => {
             if storage_path.exists() {
-                fs::remove_file(&storage_path).expect("FAILED TO DELETE STORAGE");
+                fs::remove_file(&storage_path)?;
             }
-            println!(
-                "\x1b[1;31m[SYSTEM]\x1b[0m CRITICAL OVERRIDE. ALL MEMORY ARENAS WIPED AND DESTROYED."
-            );
+            println!("\x1b[1;31m[SYSTEM]\x1b[0m all notes cleared.");
         }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_notes_path(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        env::temp_dir().join(format!("magi_notes_{name}_{nanos}.json"))
+    }
+
+    #[test]
+    fn add_and_purge_updates_ids_and_list() {
+        let mut notes = Vec::new();
+        assert_eq!(add_note(&mut notes, "check bvh".to_string()), 1);
+        assert_eq!(add_note(&mut notes, "test io_uring".to_string()), 2);
+        assert!(purge_note(&mut notes, 1));
+        assert!(!purge_note(&mut notes, 99));
+        assert_eq!(add_note(&mut notes, "push changes".to_string()), 3);
+        assert_eq!(notes.len(), 2);
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let path = temp_notes_path("round_trip");
+        let notes = vec![Note {
+            id: 1,
+            body: "sync ramiel".to_string(),
+        }];
+
+        save_notes(&path, &notes).unwrap();
+        let loaded = load_notes(&path).unwrap();
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(loaded, notes);
     }
 }

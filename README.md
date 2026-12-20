@@ -1,15 +1,26 @@
-# MAGI-NOTES
-**NERV-01 TERMINAL MEMORY BANK**
+# magi-notes
 
-A bare-metal, terminal-based persistent storage matrix engineered in pure Rust. Built using clap and serde, this CLI application acts as a high-speed, JSON-backed memory allocator for terminal environments.
+NERV-01 themed terminal note-taking CLI written in Rust using `clap` and `serde_json`.
 
-## Architecture
-- Storage Matrix: Local JSON serialization at ~/.magi_notes.json
-- I/O Optimization: Utilizes BufReader and BufWriter for efficient disk reads/writes.
-- Aesthetic: Integrated ANSI escape codes matching the NERV MAGI terminal prompt system.
+## Usage
 
-## Command Interface
-- magi-notes add '<record>': Allocates a new record to the matrix (BALTHASAR).
-- magi-notes list: Queries and prints all allocated memory records (CASPAR).
-- magi-notes purge <id>: Permanently wipes a specific record ID from the OS kernel (MELCHIOR).
-- magi-notes nuke: Critical override. Formats the entire local drive storage array.
+```bash
+cargo test
+cargo run -- add "finish BVH tests"
+cargo run -- list
+cargo run -- purge 1
+cargo run -- nuke
+```
+
+## Build
+
+```bash
+git clone https://github.com/XcrusoX/magi-notes.git
+cd magi-notes
+cargo build --release
+```
+
+## Behavior
+
+- Stores notes as pretty-printed JSON at `~/.magi_notes.json` using `BufReader` and `BufWriter`.
+- Supports `add`, `list`, `purge <id>`, and `nuke` subcommands.
