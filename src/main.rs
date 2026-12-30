@@ -12,7 +12,7 @@ struct Note {
 }
 
 #[derive(Parser)]
-#[command(name = "magi-notes")]
+#[command(name = "nerv-notes")]
 #[command(version = "1.0")]
 #[command(about = "NERV-01 Terminal Notes CLI", long_about = None)]
 struct Cli {
@@ -38,7 +38,7 @@ enum Commands {
 fn get_storage_path() -> io::Result<PathBuf> {
     let home = env::var("HOME")
         .map_err(|_| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-    Ok(PathBuf::from(home).join(".magi_notes.json"))
+    Ok(PathBuf::from(home).join(".nerv_notes.json"))
 }
 
 fn load_notes(path: &Path) -> io::Result<Vec<Note>> {
@@ -98,7 +98,7 @@ fn main() -> io::Result<()> {
                 save_notes(&storage_path, &notes)?;
                 println!("\x1b[1;31m[MELCHIOR]\x1b[0m record [{id}] deleted.");
             } else {
-                println!("\x1b[1;33m[MAGI]\x1b[0m record [{id}] not found.");
+                println!("\x1b[1;33m[NERV]\x1b[0m record [{id}] not found.");
             }
         }
         Commands::Nuke => {
@@ -122,7 +122,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        env::temp_dir().join(format!("magi_notes_{name}_{nanos}.json"))
+        env::temp_dir().join(format!("nerv_notes_{name}_{nanos}.json"))
     }
 
     #[test]
